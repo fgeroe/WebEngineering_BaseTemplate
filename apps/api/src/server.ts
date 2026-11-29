@@ -1,4 +1,6 @@
 import { buildApp } from './app.js';
+import { createAuthService } from './auth/authService.js';
+import { createDrizzleSessionRepository } from './auth/drizzleSessionRepository.js';
 import { createBearService } from './bears/bearService.js';
 import { createDrizzleBearRepository } from './bears/drizzleBearRepository.js';
 import { createCommentService } from './comments/commentService.js';
@@ -9,6 +11,9 @@ import {
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 import { createPool, pingDatabase } from './db/pool.js';
+import { createDrizzleUserRepository } from './users/drizzleUserRepository.js';
+import { createArgon2PasswordHasher } from './users/passwordHasher.js';
+import { createUserService } from './users/userService.js';
 
 const config = loadConfig();
 
@@ -27,13 +32,30 @@ const comments = createCommentService({
   transaction: createDrizzleCommentTransaction(db),
   reportStrategy: config.REPORT_STRATEGY,
 });
+const userRepository = createDrizzleUserRepository(db);
+const passwords = createArgon2PasswordHasher();
+const users = createUserService({ users: userRepository, passwords });
+const auth = createAuthService({
+  users: userRepository,
+  sessions: createDrizzleSessionRepository(db),
+  passwords,
+  sessionMaxAgeSeconds: config.SESSION_MAX_AGE_SECONDS,
+});
 
 const app = buildApp(
   {
     bears,
     comments,
+    users,
+    auth,
     checkDatabase: async () => {
       await pingDatabase(pool);
+    },
+    cookieSecure: config.COOKIE_SECURE ?? config.NODE_ENV === 'production',
+    bodyLimit: config.BODY_LIMIT_BYTES,
+    authRateLimit: {
+      max: config.AUTH_RATE_LIMIT_MAX,
+      timeWindowMs: config.AUTH_RATE_LIMIT_WINDOW_MS,
     },
     corsOrigins: config.CORS_ORIGINS,
     debugRoutes: config.ENABLE_DEBUG_ROUTES ?? config.NODE_ENV !== 'production',

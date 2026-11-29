@@ -1,6 +1,7 @@
 import {
   index,
   integer,
+  pgEnum,
   pgTable,
   text,
   timestamp,
@@ -27,6 +28,11 @@ export const comments = pgTable(
     bearId: text('bear_id')
       .notNull()
       .references(() => bears.id, { onDelete: 'cascade' }),
+    // who wrote it; NULL for comments from before logins existed (only
+    // moderators may delete those) and when the user account is deleted
+    authorId: uuid('author_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     author: varchar('author', { length: 50 }).notNull(),
     text: varchar('text', { length: 1000 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, precision: 3 })
@@ -43,5 +49,40 @@ export const comments = pgTable(
       table.createdAt,
       table.id
     ),
+    index('comments_author_id_idx').on(table.authorId),
   ]
+);
+
+// the database itself only accepts these values
+export const userRole = pgEnum('user_role', ['user', 'moderator']);
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  // stored trimmed and lower-cased, so the unique constraint is case-insensitive
+  email: text('email').notNull().unique(),
+  // argon2id hash incl. algorithm, parameters and salt - never the password
+  passwordHash: text('password_hash').notNull(),
+  role: userRole('role').notNull().default('user'),
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 })
+    .notNull()
+    .defaultNow(),
+});
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    // SHA-256 of the token in the cookie: a leaked table holds no usable cookie
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true, precision: 3 })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', {
+      withTimezone: true,
+      precision: 3,
+    }).notNull(),
+  },
+  (table) => [index('sessions_user_id_idx').on(table.userId)]
 );

@@ -18,10 +18,34 @@ export class ValidationError extends ApiError {
   }
 }
 
+export class UnauthorizedError extends ApiError {
+  readonly status = 401;
+  readonly type = '/problems/unauthorized';
+  readonly title = 'Unauthorized';
+}
+
+export class ForbiddenError extends ApiError {
+  readonly status = 403;
+  readonly type = '/problems/forbidden';
+  readonly title = 'Forbidden';
+}
+
 export class NotFoundError extends ApiError {
   readonly status = 404;
   readonly type = '/problems/not-found';
   readonly title = 'Resource not found';
+}
+
+export class ConflictError extends ApiError {
+  readonly status = 409;
+  readonly type = '/problems/conflict';
+  readonly title = 'Conflict';
+}
+
+export class TooManyRequestsError extends ApiError {
+  readonly status = 429;
+  readonly type = '/problems/too-many-requests';
+  readonly title = 'Too many requests';
 }
 
 export class ServiceUnavailableError extends ApiError {
