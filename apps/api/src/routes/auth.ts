@@ -111,11 +111,9 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (
           ...problemResponses(401),
         },
       },
+      // personal data: nobody may keep a copy (also the default)
+      config: { cache: 'no-store' },
     },
-    async (request, reply) => {
-      // personal data: never store it in a shared cache
-      void reply.header('Cache-Control', 'private, no-store');
-      return await auth.currentUser(readSessionToken(request));
-    }
+    async (request) => await auth.currentUser(readSessionToken(request))
   );
 };

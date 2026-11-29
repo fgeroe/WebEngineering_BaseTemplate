@@ -610,6 +610,154 @@ describe('hardening', () => {
   });
 });
 
+describe('http caching', () => {
+  const publicPolicy = 'public, max-age=60, stale-while-revalidate=300';
+
+  it('lets every cache keep the bear list and sends an ETag', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/bears' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe(publicPolicy);
+    expect(response.headers.etag).toMatch(/^"[\w-]+"$/);
+  });
+
+  it('sends the same headers for HEAD (curl -I)', async () => {
+    const get = await app.inject({ method: 'GET', url: '/api/bears' });
+    const head = await app.inject({ method: 'HEAD', url: '/api/bears' });
+
+    expect(head.headers['cache-control']).toBe(publicPolicy);
+    expect(head.headers.etag).toBe(get.headers.etag);
+  });
+
+  it('answers a matching If-None-Match with 304 and an empty body', async () => {
+    const first = await app.inject({
+      method: 'GET',
+      url: '/api/bears/ursus-arctos',
+    });
+    const second = await app.inject({
+      method: 'GET',
+      url: '/api/bears/ursus-arctos',
+      headers: { 'if-none-match': first.headers.etag },
+    });
+
+    expect(second.statusCode).toBe(304);
+    expect(second.body).toBe('');
+    expect(second.headers.etag).toBe(first.headers.etag);
+    expect(second.headers['cache-control']).toBe(publicPolicy);
+    expect(second.headers['content-type']).toBeUndefined();
+  });
+
+  it('compares weakly and accepts a list of tags', async () => {
+    const { etag } = (await app.inject({ method: 'GET', url: '/api/bears' }))
+      .headers;
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bears',
+      headers: { 'if-none-match': `"outdated", W/${String(etag)}` },
+    });
+
+    expect(response.statusCode).toBe(304);
+  });
+
+  it('sends a new ETag when the data changes', async () => {
+    const current = testBears.map((bear) => ({ ...bear }));
+    const changingApp = buildApp({
+      ...appOptions,
+      bears: createBearService({
+        list: async () => current.map((bear) => ({ ...bear })),
+        findById: async (id) => current.find((bear) => bear.id === id),
+      }),
+    });
+    try {
+      const before = await changingApp.inject({
+        method: 'GET',
+        url: '/api/bears',
+      });
+      current.push({
+        id: 'ailuropoda-melanoleuca',
+        name: 'Giant panda',
+        binomial: 'Ailuropoda melanoleuca',
+        imageUrl: null,
+        range: 'China',
+      });
+      const after = await changingApp.inject({
+        method: 'GET',
+        url: '/api/bears',
+        headers: { 'if-none-match': before.headers.etag },
+      });
+
+      expect(after.statusCode).toBe(200);
+      expect(after.headers.etag).not.toBe(before.headers.etag);
+      expect(after.json<Bear[]>()).toHaveLength(3);
+    } finally {
+      await changingApp.close();
+    }
+  });
+
+  it('keeps comments out of shared caches and revalidates them', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/bears/ursus-arctos/comments',
+    });
+
+    expect(response.headers['cache-control']).toBe('private, no-cache');
+    expect(response.headers.vary).toContain('Cookie');
+    expect(response.headers.etag).toBeDefined();
+  });
+
+  it('gives each user their own version of the comments', async () => {
+    const anna = await loginAs('anna@example.com');
+    await app.inject({
+      method: 'POST',
+      url: '/api/bears/ursus-arctos/comments',
+      cookies: { sid: anna },
+      payload: { author: 'Anna', text: 'Big bear!' },
+    });
+    const asAnna = await app.inject({
+      method: 'GET',
+      url: '/api/bears/ursus-arctos/comments',
+      cookies: { sid: anna },
+    });
+
+    // Anna's copy says canDelete: true - an anonymous visitor must not get it
+    const anonymous = await app.inject({
+      method: 'GET',
+      url: '/api/bears/ursus-arctos/comments',
+      headers: { 'if-none-match': asAnna.headers.etag },
+    });
+
+    expect(anonymous.statusCode).toBe(200);
+    expect(anonymous.json<CommentPage>().items[0]?.canDelete).toBe(false);
+  });
+
+  it('lets nobody store personal data, errors or writes', async () => {
+    const anna = await loginAs('anna@example.com');
+    const responses = [
+      await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        cookies: { sid: anna },
+      }),
+      await app.inject({ method: 'GET', url: '/api/bears/unknown-bear' }),
+      await app.inject({
+        method: 'POST',
+        url: '/api/bears/ursus-arctos/comments',
+        cookies: { sid: anna },
+        payload: { author: 'Anna', text: 'Big bear!' },
+      }),
+    ];
+
+    expect(responses.map((response) => response.statusCode)).toEqual([
+      200, 404, 201,
+    ]);
+    for (const response of responses) {
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.headers.etag).toBeUndefined();
+    }
+  });
+});
+
 describe('health', () => {
   it('is ready while the database answers', async () => {
     const response = await app.inject({ method: 'GET', url: '/health/ready' });
