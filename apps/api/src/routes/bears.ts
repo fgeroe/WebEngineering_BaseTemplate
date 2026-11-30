@@ -30,6 +30,8 @@ export const bearRoutes: FastifyPluginAsyncZod<BearRoutesOptions> = async (
           ...problemResponses(),
         },
       },
+      // the same list for everyone: browsers and shared caches may keep it
+      config: { cache: 'public' },
     },
     async (request) => await bears.listBears(request.query.q)
   );
@@ -46,6 +48,7 @@ export const bearRoutes: FastifyPluginAsyncZod<BearRoutesOptions> = async (
           ...problemResponses(400, 404),
         },
       },
+      config: { cache: 'public' },
     },
     async (request) => await bears.getBear(request.params.id)
   );

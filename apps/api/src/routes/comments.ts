@@ -40,6 +40,8 @@ export const commentRoutes: FastifyPluginAsyncZod<
       },
       // reading needs no login; the user only decides canDelete per comment
       preHandler: hooks.loadUser,
+      // canDelete differs per user: browser only, revalidated on every use
+      config: { cache: 'private' },
     },
     async (request) =>
       await comments.listComments(
@@ -88,6 +90,7 @@ export const commentRoutes: FastifyPluginAsyncZod<
         },
       },
       preHandler: hooks.loadUser,
+      config: { cache: 'private' },
     },
     async (request) =>
       await comments.getComment(request.params.commentId, request.user)

@@ -17,6 +17,7 @@ import { setupCors } from './cors.js';
 import { setupDocs } from './docs.js';
 import { setupErrorHandling } from './errorHandler.js';
 import { TooManyRequestsError } from './errors.js';
+import { setupHttpCache } from './httpCache.js';
 import { generateRequestId, setupRequestId } from './requestId.js';
 import { authRoutes } from './routes/auth.js';
 import { bearRoutes } from './routes/bears.js';
@@ -70,6 +71,8 @@ export function buildApp(
   // security headers on every response (nosniff, frame-ancestors, HSTS, ...)
   void app.register(fastifyHelmet);
   setupCors(app, corsOrigins);
+  // Cache-Control and ETag/304 per route policy (config: { cache })
+  setupHttpCache(app);
   // only routes with a rateLimit config are limited (login, register)
   void app.register(fastifyRateLimit, {
     global: false,
